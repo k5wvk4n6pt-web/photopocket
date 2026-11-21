@@ -20,6 +20,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -74,8 +82,78 @@ fun HomeScreen(
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+
+    // 長押ししたまま動かすと並べ替え、動かさずに離すとメニュー
+    val gridState = rememberLazyGridState()
+    var order by remember(categories) { mutableStateOf(categories) }
+    var draggingId by remember { mutableStateOf<Long?>(null) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var dragDistance by remember { mutableStateOf(0f) }
+    var menuFor by remember { mutableStateOf<Category?>(null) }
+    var editing by remember { mutableStateOf<Category?>(null) }
+    var deleting by remember { mutableStateOf<Category?>(null) }
+    var addingFolderTo by remember { mutableStateOf<Category?>(null) }
+
+    fun categoryInfoAt(pos: Offset) = gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+        val id = info.key as? Long
+        id != null && order.any { it.id == id } &&
+            pos.x >= info.offset.x && pos.x <= info.offset.x + info.size.width &&
+            pos.y >= info.offset.y && pos.y <= info.offset.y + info.size.height
+    }
 
     LazyVerticalGrid(
+        state = gridState,
+        modifier = Modifier.pointerInput(Unit) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { pos ->
+                    val hit = categoryInfoAt(pos) ?: return@detectDragGesturesAfterLongPress
+                    draggingId = hit.key as Long
+                    dragOffset = Offset.Zero
+                    dragDistance = 0f
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
+                onDrag = { change, amount ->
+                    val id = draggingId ?: return@detectDragGesturesAfterLongPress
+                    change.consume()
+                    dragOffset += amount
+                    dragDistance += amount.getDistance()
+                    val info = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id } ?: return@detectDragGesturesAfterLongPress
+                    val center = Offset(
+                        info.offset.x + info.size.width / 2f + dragOffset.x,
+                        info.offset.y + info.size.height / 2f + dragOffset.y,
+                    )
+                    val target = categoryInfoAt(center) ?: return@detectDragGesturesAfterLongPress
+                    if (target.key == id) return@detectDragGesturesAfterLongPress
+                    val from = order.indexOfFirst { it.id == id }
+                    val to = order.indexOfFirst { it.id == target.key }
+                    if (from < 0 || to < 0) return@detectDragGesturesAfterLongPress
+                    order = order.toMutableList().apply { add(to, removeAt(from)) }
+                    // 入れ替わった先の位置から見た指のずれに直す
+                    dragOffset += Offset(
+                        (info.offset.x - target.offset.x).toFloat(),
+                        (info.offset.y - target.offset.y).toFloat(),
+                    )
+                },
+                onDragEnd = {
+                    val id = draggingId
+                    if (id != null) {
+                        if (dragDistance < 24f) {
+                            menuFor = order.firstOrNull { it.id == id }
+                        } else {
+                            val changed = order.mapIndexed { i, c -> c.copy(sortOrder = i) }
+                            scope.launch { repo.dao.updateCategories(changed) }
+                        }
+                    }
+                    draggingId = null
+                    dragOffset = Offset.Zero
+                },
+                onDragCancel = {
+                    draggingId = null
+                    dragOffset = Offset.Zero
+                },
+            )
+        },
         columns = GridCells.Fixed(2),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, bottom = 110.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -113,11 +191,25 @@ fun HomeScreen(
                 }
             }
         }
-        items(categories, key = { it.id }) { c ->
+        items(order, key = { it.id }) { c ->
             val fs = folders.filter { it.categoryId == c.id }
             val ids = fs.map { it.id }.toSet()
             val its = items.filter { it.folderId in ids }
-            CategoryCard(c, fs.size, its) { onOpenCategory(c.id) }
+            val dragging = draggingId == c.id
+            Box(
+                if (dragging) Modifier.zIndex(1f).graphicsLayer {
+                    translationX = dragOffset.x
+                    translationY = dragOffset.y
+                    scaleX = 1.05f; scaleY = 1.05f
+                } else Modifier.animateItem()
+            ) {
+                CategoryCard(c, fs.size, its) { onOpenCategory(c.id) }
+                DropdownMenu(menuFor?.id == c.id, onDismissRequest = { menuFor = null }) {
+                    DropdownMenuItem(text = { Text("フォルダを追加") }, onClick = { menuFor = null; addingFolderTo = c })
+                    DropdownMenuItem(text = { Text("分類を編集") }, onClick = { menuFor = null; editing = c })
+                    DropdownMenuItem(text = { Text("分類を削除", color = Color(0xFFE5484D)) }, onClick = { menuFor = null; deleting = c })
+                }
+            }
         }
     }
 
@@ -126,6 +218,28 @@ fun HomeScreen(
             scope.launch { repo.addCategory(n, sym ?: "house", col, categories.size) }
             adding = false
         })
+    }
+    addingFolderTo?.let { c ->
+        NameColorDialog("フォルダを追加", "", c.colorName, null, { addingFolderTo = null }, { n, col, _ ->
+            scope.launch { repo.addFolder(c.id, n, col, folders.count { it.categoryId == c.id }) }
+            addingFolderTo = null
+        })
+    }
+    editing?.let { c ->
+        NameColorDialog("分類を編集", c.name, c.colorName, c.symbol, { editing = null }, { n, col, sym ->
+            scope.launch { repo.dao.update(c.copy(name = n, colorName = col, symbol = sym ?: c.symbol)) }
+            editing = null
+        }, onDelete = { editing = null; deleting = c })
+    }
+    deleting?.let { c ->
+        ConfirmDialog(
+            "分類「${c.name}」を削除しますか？",
+            "中のフォルダと写真は消えずに「分類なし」に移ります。", "分類を削除",
+            onDismiss = { deleting = null },
+        ) {
+            scope.launch { repo.deleteCategory(c) }
+            deleting = null
+        }
     }
 }
 

@@ -41,6 +41,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
@@ -49,6 +51,8 @@ import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -62,6 +66,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +80,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.k5wvk4n6pt.photopocket.data.CameraCapture
 import com.k5wvk4n6pt.photopocket.data.Category
 import com.k5wvk4n6pt.photopocket.data.Folder
 import com.k5wvk4n6pt.photopocket.data.Item
@@ -104,6 +110,36 @@ fun FolderScreen(
     var moving by remember { mutableStateOf<List<Item>?>(null) }
     var removing by remember { mutableStateOf<List<Item>?>(null) }
     var missing by remember { mutableStateOf(emptySet<Long>()) }
+    var cameraMenu by remember { mutableStateOf(false) }
+    // カメラアプリに渡した保存先（アプリが裏で閉じられても覚えておく）
+    var captureUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var captureVideo by rememberSaveable { mutableStateOf(false) }
+
+    // 撮影から戻ってきたら、写真をこのフォルダに入れる
+    fun onCaptured(success: Boolean) {
+        val uri = captureUri?.let(Uri::parse) ?: return
+        val video = captureVideo
+        captureUri = null
+        scope.launch {
+            val media = CameraCapture.finish(context, uri, video, success) ?: return@launch
+            repo.addMedia(folder.id, listOf(media), allItems)
+            android.widget.Toast.makeText(context, "「${folder.name}」に入れました", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { onCaptured(it) }
+    val captureVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { onCaptured(it) }
+    fun openCamera(video: Boolean) {
+        val uri = CameraCapture.newUri(context, video) ?: return
+        captureUri = uri.toString()
+        captureVideo = video
+        try {
+            if (video) captureVideoLauncher.launch(uri) else takePicture.launch(uri)
+        } catch (e: android.content.ActivityNotFoundException) {
+            context.contentResolver.delete(uri, null, null)
+            captureUri = null
+            android.widget.Toast.makeText(context, "カメラアプリが見つかりませんでした", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
 
     // 写真アプリ（ギャラリー）で消された写真を見分ける
     LaunchedEffect(items.size) {
@@ -142,7 +178,7 @@ fun FolderScreen(
                     if (items.isEmpty()) {
                         Column(Modifier.fillMaxWidth().pocketCard(p).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("まだ写真がありません", color = p.ink, fontWeight = FontWeight.Black)
-                            Text("下のボタンから、写真や動画を選んで入れましょう。", color = p.sub, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                            Text("下のボタンから、写真や動画を選んで入れましょう。カメラのボタンで撮った写真も、このフォルダに入ります。", color = p.sub, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                         }
                     }
                 }
@@ -188,7 +224,28 @@ fun FolderScreen(
                     IconButton(enabled = sel.isNotEmpty(), onClick = { removing = sel }) { Icon(Icons.Filled.RemoveCircleOutline, "フォルダから外す", tint = Color(0xFFE5484D)) }
                 }
             } else {
-                PillButton("写真・動画を入れる", Icons.Filled.Add, filled = true) { picking = true }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PillButton("写真・動画を入れる", Icons.Filled.Add, filled = true) { picking = true }
+                    // 撮った写真・動画がそのままこのフォルダに入るカメラ
+                    Box {
+                        Box(
+                            Modifier.size(52.dp).clip(CircleShape).background(p.accent).clickable { cameraMenu = true },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Filled.PhotoCamera, "カメラで撮ってこのフォルダに入れる", tint = Color.White) }
+                        DropdownMenu(expanded = cameraMenu, onDismissRequest = { cameraMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("写真を撮る") },
+                                leadingIcon = { Icon(Icons.Filled.PhotoCamera, null) },
+                                onClick = { cameraMenu = false; openCamera(false) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("動画を撮る") },
+                                leadingIcon = { Icon(Icons.Filled.Videocam, null) },
+                                onClick = { cameraMenu = false; openCamera(true) },
+                            )
+                        }
+                    }
+                }
             }
         }
     }
