@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import UIKit
+import Photos
 
 /// 写真を1枚ずつ大きく表示（左右スワイプ・ピンチで拡大）
 struct PhotoViewer: View {
@@ -19,6 +20,9 @@ struct PhotoViewer: View {
     @State private var alertMessage: String?
     @State private var shareURL: URL?
     @State private var showText = false
+    @State private var rotating = false
+    /// 回転したあと、表示を読み込み直すための番号
+    @State private var reloadKeys: [UUID: Int] = [:]
 
     init(folder: PhotoFolder, startID: UUID) {
         self.folder = folder
@@ -36,7 +40,7 @@ struct PhotoViewer: View {
                         if item.isVideo {
                             VideoPage(item: item, isCurrent: item.id == currentID)
                         } else {
-                            FullImagePage(item: item)
+                            FullImagePage(item: item, reloadKey: reloadKeys[item.id] ?? 0)
                         }
                     }
                     .tag(item.id)
@@ -91,8 +95,9 @@ struct PhotoViewer: View {
                             Image(systemName: current.memo.isEmpty ? "text.bubble" : "text.bubble.fill")
                         }
                         Spacer()
-                        if !current.isVideo && current.isLegacyCopy {
+                        if !current.isVideo {
                             Button { rotate(current) } label: { Image(systemName: "rotate.right") }
+                                .disabled(rotating)
                                 .accessibilityLabel("右に回転")
                             Spacer()
                         }
@@ -170,6 +175,24 @@ struct PhotoViewer: View {
 
     /// 写真を右に90度回転して保存する
     private func rotate(_ item: PhotoItem) {
+        guard item.isLegacyCopy else {
+            // 写真アプリの写真は、写真アプリの「編集」として回転する
+            rotating = true
+            Task {
+                defer { rotating = false }
+                do {
+                    try await PhotoRotate.rotateRight(item)
+                    ThumbnailCache.shared.remove(item.id.uuidString)
+                    reloadKeys[item.id, default: 0] += 1
+                    shareURL = await PhotoAssets.shareFile(for: item)
+                } catch let error as PHPhotosError where error.code == .userCancelled {
+                } catch {
+                    if (error as NSError).code == 3072 { return } // 確認画面で「許可しない」
+                    alertMessage = error.localizedDescription
+                }
+            }
+            return
+        }
         guard let data = item.imageData else { return }
         Task {
             let result = await Task.detached { PhotoStorage.rotated(data: data) }.value
@@ -225,6 +248,7 @@ struct PhotoViewer: View {
 
 struct FullImagePage: View {
     let item: PhotoItem
+    var reloadKey: Int = 0
     @State private var image: UIImage?
     @State private var missing = false
 
@@ -256,7 +280,7 @@ struct FullImagePage: View {
                     .padding(.horizontal)
             }
         }
-        .task(id: "\(item.id.uuidString)-\(item.byteSize)") {
+        .task(id: "\(item.id.uuidString)-\(item.byteSize)-\(reloadKey)") {
             image = await PhotoAssets.displayImage(for: item)
             if image == nil { missing = true }
         }
