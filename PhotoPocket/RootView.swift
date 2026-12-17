@@ -574,7 +574,7 @@ private struct DeleteFolderDialog: ViewModifier {
                 let name = source.name
                 context.delete(source)
                 try? context.save()
-                showDone = "\(photos.count)枚を「\(dest.name)」に移して、フォルダ「\(name)」を削除しました。"
+                showDone = "\(photos.count)枚を「\(dest.displayName)」に移して、フォルダ「\(name)」を削除しました。"
             }
         }
         .alert("完了", isPresented: Binding(get: { showDone != nil }, set: { if !$0 { showDone = nil } })) {

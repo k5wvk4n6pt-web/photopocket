@@ -172,8 +172,8 @@ final class SwipeSorter: ObservableObject {
         progressText = nil
         saveHandled()
         if !actions.isEmpty { history.append(.batch(actions)) }
-        flash(failed > 0 ? "「\(folder.name)」に\(actions.count)枚入れました（\(failed)枚は読み込めませんでした）"
-                         : "「\(folder.name)」に\(actions.count)枚入れました")
+        flash(failed > 0 ? "「\(folder.displayName)」に\(actions.count)枚入れました（\(failed)枚は読み込めませんでした）"
+                         : "「\(folder.displayName)」に\(actions.count)枚入れました")
         moveToNext(from: index)
         return actions.count
     }
@@ -183,7 +183,7 @@ final class SwipeSorter: ObservableObject {
         saveHandled()
         if alsoDelete { pendingDelete.append(asset.localIdentifier) }
         history.append(.move(asset.localIdentifier, idx, item, alsoDelete))
-        flash("「\(folder.name)」に入れました")
+        flash("「\(folder.displayName)」に入れました")
         moveToNext(from: idx + 1)
     }
 
@@ -645,7 +645,8 @@ struct SwipeSortView: View {
             HStack(spacing: 8) {
                 ForEach(recentFolders) { folder in
                     Button { Task { await doMove(folder) } } label: {
-                        Label(folder.name, systemImage: "folder.fill")
+                        Label(folder.isDirect ? (folder.category?.name ?? folder.name) : folder.name,
+                              systemImage: folder.isDirect ? (folder.category?.symbol ?? "folder.fill") : "folder.fill")
                             .font(.footnote.weight(.bold))
                             .foregroundStyle(Theme.ink)
                             .padding(.horizontal, 12)
@@ -821,13 +822,13 @@ struct FolderChooser: View {
     var body: some View {
         NavigationStack {
             List {
+                // 分類を押せば、フォルダを選ばずにその分類へ入れられる（1回で終わる）
                 ForEach(categories) { c in
-                    if c.folderArray.contains(where: { $0.id != excluding }) {
-                        Section {
-                            ForEach(c.sortedFolders.filter { $0.id != excluding }) { row($0) }
-                        } header: {
-                            Label(c.name, systemImage: c.symbol).foregroundStyle(c.color)
+                    Section {
+                        if let direct = c.directFolder, direct.id != excluding {
+                            categoryRow(c, direct: direct)
                         }
+                        ForEach(c.sortedVisibleFolders.filter { $0.id != excluding }) { row($0, indent: true) }
                     }
                 }
                 let none = folders.filter { $0.category == nil && $0.id != excluding }
@@ -844,7 +845,27 @@ struct FolderChooser: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func row(_ folder: PhotoFolder) -> some View {
+    /// 分類そのもの（フォルダに分けずに入れる）
+    private func categoryRow(_ c: PhotoCategory, direct: PhotoFolder) -> some View {
+        Button {
+            dismiss()
+            onSelect(direct)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: c.symbol)
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(c.color)
+                    .frame(width: 28)
+                Text(c.name).font(.body.weight(.heavy)).foregroundStyle(.primary)
+                Spacer()
+                if !direct.photoArray.isEmpty {
+                    Text("\(direct.photoArray.count)枚").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func row(_ folder: PhotoFolder, indent: Bool = false) -> some View {
         Button {
             dismiss()
             onSelect(folder)
@@ -855,6 +876,7 @@ struct FolderChooser: View {
                 Spacer()
                 Text("\(folder.photoArray.count)枚").font(.caption).foregroundStyle(.secondary)
             }
+            .padding(.leading, indent ? 28 : 0)
         }
     }
 }

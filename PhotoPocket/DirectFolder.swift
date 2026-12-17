@@ -11,6 +11,9 @@ extension PhotoFolder {
 
     /// 分類に直接入れた写真の置き場所か
     var isDirect: Bool { sortOrder == Self.directOrder }
+
+    /// 画面に出す名前（「フォルダなし」は分類の名前で出す）
+    var displayName: String { isDirect ? (category?.name ?? name) : name }
 }
 
 extension PhotoCategory {

@@ -68,7 +68,7 @@ struct FolderView: View {
                 .padding(.bottom, 10)
             }
         }
-        .navigationTitle(folder.name)
+        .navigationTitle(folder.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
         .photosPicker(
@@ -91,7 +91,7 @@ struct FolderView: View {
                     busy = true
                     let error = await CameraSaver.save(captured, to: folder, context: context)
                     busy = false
-                    if let error { alertMessage = error } else { showToast("「\(folder.name)」に入れました") }
+                    if let error { alertMessage = error } else { showToast("「\(folder.displayName)」に入れました") }
                 }
             } onCancel: {
                 showCamera = false
