@@ -195,7 +195,9 @@ struct FolderView: View {
                     if CameraPicker.isAvailable {
                         Button { openCamera() } label: { Label("カメラで撮ってこのフォルダに入れる", systemImage: "camera") }
                     }
-                    Button { editFolder = .edit(folder) } label: { Label("フォルダを編集", systemImage: "pencil") }
+                    if !folder.isDirect {
+                        Button { editFolder = .edit(folder) } label: { Label("フォルダを編集", systemImage: "pencil") }
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }

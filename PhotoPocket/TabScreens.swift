@@ -180,12 +180,13 @@ struct AllFoldersView: View {
             }
             ForEach(categories) { c in
                 Section {
-                    if c.folderArray.isEmpty {
+                    if c.visibleFolders.isEmpty {
                         Button { editingFolder = .new(c) } label: {
                             Label("フォルダを追加", systemImage: "plus").foregroundStyle(Theme.accent)
                         }
                     }
-                    ForEach(c.sortedFolders) { row($0) }
+                    // 「フォルダなし」は写真が入っているときだけ出す
+                    ForEach(c.sortedFolders.filter { !$0.isDirect || !$0.photoArray.isEmpty }) { row($0) }
                 } header: {
                     Label(c.name, systemImage: c.symbol)
                         .font(.subheadline.weight(.heavy))

@@ -32,7 +32,7 @@ struct SettingsView: View {
                             }
                         }
                     } else {
-                        LabeledContent("フォルダ", value: "\(folders.count) / \(FreeLimit.folders)つ")
+                        LabeledContent("フォルダ", value: "\(folders.filter { !$0.isDirect }.count) / \(FreeLimit.folders)つ")
                         LabeledContent("フォルダの写真", value: "\(photos.count) / \(FreeLimit.photos)枚")
                         Button { showUnlock = true } label: {
                             HStack {

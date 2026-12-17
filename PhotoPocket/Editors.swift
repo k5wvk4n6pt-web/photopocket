@@ -125,6 +125,7 @@ struct CategoryEditor: View {
     private func deleteCategory() {
         guard case .edit(let c) = target else { return }
         dismiss()
+        c.prepareForDelete(in: context)
         context.delete(c)
         try? context.save()
         onDeleted()
@@ -250,7 +251,7 @@ struct FolderEditor: View {
                 showUnlock = true
                 return
             }
-            let order = (category?.folderArray.map(\.sortOrder).max() ?? -1) + 1
+            let order = (category?.visibleFolders.map(\.sortOrder).max() ?? -1) + 1
             context.insert(PhotoFolder(name: trimmed, category: category, colorName: colorName, sortOrder: order))
         case .edit(let f):
             f.name = trimmed

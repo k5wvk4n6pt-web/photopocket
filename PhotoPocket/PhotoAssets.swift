@@ -256,7 +256,8 @@ enum FreeLimit {
     }
 
     static func folderCount(in context: ModelContext) -> Int {
-        (try? context.fetchCount(FetchDescriptor<PhotoFolder>())) ?? 0
+        // 分類の「フォルダなし」は数えない
+        ((try? context.fetch(FetchDescriptor<PhotoFolder>())) ?? []).filter { !$0.isDirect }.count
     }
 
     /// あと何枚フォルダに入れられるか（有料版なら上限なし）

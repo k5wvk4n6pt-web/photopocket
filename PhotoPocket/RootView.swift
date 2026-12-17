@@ -193,7 +193,7 @@ struct HomeView: View {
                 HomeHeader(
                     showStats: !(categories.isEmpty && allFolders.isEmpty),
                     photoCount: allPhotos.count,
-                    folderCount: allFolders.count,
+                    folderCount: allFolders.filter { !$0.isDirect }.count,
                     iCloudOn: store.isUnlocked,
                     onSettings: { showSettings = true },
                     onICloud: { if store.isUnlocked { showSettings = true } else { showUnlock = true } },
@@ -321,7 +321,11 @@ struct HomeView: View {
             try? await Task.sleep(for: .seconds(15))
             waitedForSync = true
         }
-        .onChange(of: categories.count) { Dedupe.run(in: context) }
+        .onChange(of: categories.count) {
+            Dedupe.run(in: context)
+            DirectFolders.ensureAll(in: context)
+            DirectFolders.ensureAll(in: context)
+        }
         .onChange(of: allFolders.count) { Dedupe.run(in: context) }
         .task {
             Dedupe.run(in: context)
@@ -460,7 +464,7 @@ struct CategoryView: View {
                         }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(category.name).font(.title.weight(.heavy))
-                        Text("フォルダ\(category.folderArray.count)つ・\(category.allPhotos.count)枚")
+                        Text("フォルダ\(category.visibleFolders.count)つ・\(category.allPhotos.count)枚")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -474,8 +478,11 @@ struct CategoryView: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
-                            Button { editingFolder = .edit(folder) } label: { Label("フォルダを編集", systemImage: "pencil") }
-                            Button(role: .destructive) { folderToDelete = folder } label: { Label("フォルダを削除", systemImage: "trash") }
+                            // 「フォルダなし」は分類そのものの置き場所なので、編集・削除はしない
+                            if !folder.isDirect {
+                                Button { editingFolder = .edit(folder) } label: { Label("フォルダを編集", systemImage: "pencil") }
+                                Button(role: .destructive) { folderToDelete = folder } label: { Label("フォルダを削除", systemImage: "trash") }
+                            }
                         }
                     }
                     Button { editingFolder = .new(category) } label: {
@@ -499,19 +506,19 @@ struct CategoryView: View {
                 Menu {
                     Button { editingFolder = .new(category) } label: { Label("フォルダを追加", systemImage: "folder.badge.plus") }
                     Menu {
-                        ForEach(category.sortedFolders) { f in
+                        ForEach(category.sortedVisibleFolders) { f in
                             Button { editingFolder = .edit(f) } label: { Label(f.name, systemImage: "folder") }
                         }
                     } label: { Label("フォルダを編集", systemImage: "pencil") }
-                    .disabled(category.folderArray.isEmpty)
+                    .disabled(category.visibleFolders.isEmpty)
                     Button { showFolderReorder = true } label: { Label("フォルダを並び替え", systemImage: "arrow.up.arrow.down") }
-                        .disabled(category.folderArray.count < 2)
+                        .disabled(category.visibleFolders.count < 2)
                     Menu {
-                        ForEach(category.sortedFolders) { f in
+                        ForEach(category.sortedVisibleFolders) { f in
                             Button(role: .destructive) { folderToDelete = f } label: { Label(f.name, systemImage: "folder") }
                         }
                     } label: { Label("フォルダを削除", systemImage: "trash") }
-                    .disabled(category.folderArray.isEmpty)
+                    .disabled(category.visibleFolders.isEmpty)
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -597,6 +604,7 @@ private struct DeleteCategoryDialog: ViewModifier {
         ) {
             Button("分類を削除", role: .destructive) {
                 if let c = category {
+                    c.prepareForDelete(in: context)
                     context.delete(c)
                     try? context.save()
                     onDeleted()
@@ -645,7 +653,7 @@ struct CategoryCard: View {
                         .font(.system(size: 17, weight: .heavy, design: .rounded))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
-                    Text("フォルダ\(category.folderArray.count)つ・\(photos.count)枚")
+                    Text("フォルダ\(category.visibleFolders.count)つ・\(photos.count)枚")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

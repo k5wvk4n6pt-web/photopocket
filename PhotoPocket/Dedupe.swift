@@ -24,7 +24,7 @@ enum Dedupe {
         // 同じ分類の中で同じ名前のフォルダは、古い方にまとめる
         guard let folders = try? context.fetch(FetchDescriptor<PhotoFolder>()) else { return }
         let folderGroups = Dictionary(grouping: folders.filter { $0.category != nil && !$0.isDeleted }) {
-            "\($0.category!.id.uuidString)\u{1F}\($0.name)"
+            "\($0.category!.id.uuidString)\u{1F}\($0.isDirect)\u{1F}\($0.name)"
         }
         for (_, group) in folderGroups where group.count > 1 {
             let sorted = group.sorted { $0.createdAt < $1.createdAt }

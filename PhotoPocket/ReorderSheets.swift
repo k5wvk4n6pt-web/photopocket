@@ -23,7 +23,7 @@ struct CategoryReorderSheet: View {
                                     .overlay(Image(systemName: c.symbol).foregroundStyle(c.color))
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(c.name).foregroundStyle(.primary)
-                                    Text("フォルダ\(c.folderArray.count)つ・\(c.allPhotos.count)枚")
+                                    Text("フォルダ\(c.visibleFolders.count)つ・\(c.allPhotos.count)枚")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -70,7 +70,7 @@ struct FolderReorderSheet: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(category.sortedFolders) { f in
+                    ForEach(category.sortedVisibleFolders) { f in
                         Button { editingFolder = .edit(f) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: "folder.fill")
@@ -108,7 +108,7 @@ struct FolderReorderSheet: View {
     }
 
     private func move(from source: IndexSet, to destination: Int) {
-        var list = category.sortedFolders
+        var list = category.sortedVisibleFolders
         list.move(fromOffsets: source, toOffset: destination)
         for (i, f) in list.enumerated() { f.sortOrder = i }
         try? context.save()
